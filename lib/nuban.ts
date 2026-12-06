@@ -1,4 +1,9 @@
-
+// Works out which Nigerian banks an account number could belong to, so the user does not have to
+// hunt through a long bank list. Safe to use in the browser (no secrets).
+//
+// Every Nigerian bank account number (NUBAN) has a check digit at the end. It is calculated from the
+// bank's code plus the first 9 digits, so an account number can only be valid for a few banks.
+// Standard: CBN "Revised Standards on NUBAN" (15-digit method).
 
 const WEIGHTS = [3, 7, 3, 3, 7, 3, 3, 7, 3, 3, 7, 3, 3, 7, 3];
 

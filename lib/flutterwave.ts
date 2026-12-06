@@ -20,8 +20,9 @@ async function call(path: string, method: 'GET' | 'POST', body?: any) {
     });
     const json: any = await res.json().catch(() => ({}));
     return { ok: res.ok && json.status === 'success', json, message: json.message as string | undefined, httpStatus: res.status, network: false };
-  } catch {
+  } catch (e: any) {
     // timed out / no connection: we do NOT know whether Flutterwave received it
+    console.error('[flutterwave network]', method, path.split('?')[0], e?.name, e?.message, e?.cause?.code ?? '');
     return { ok: false, json: {} as any, message: 'The network is unstable. Please try again.', httpStatus: 0, network: true };
   }
 }
