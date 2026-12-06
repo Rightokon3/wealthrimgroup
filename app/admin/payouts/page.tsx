@@ -9,7 +9,7 @@ interface Person { user_id: string; role: 'vendor' | 'rider'; name: string; avai
 interface Tx { id: string; name: string; role: string; type: string; amount: number; status: string; description: string | null; created_at: string }
 interface Log { id: string; name: string; admin_email: string; amount: number; outcome: string; note: string | null; created_at: string }
 interface Overview {
-  paystackBalance: number | null; minPayout: number; stuckPayments: number;
+  payoutBalance: number | null; minPayout: number; stuckPayments: number;
   vendors: Person[]; riders: Person[]; owingRiders: Person[];
   totals: { owedToVendors: number; owedToRiders: number; riderCashOwed: number };
   transactions: Tx[]; payoutLog: Log[];
@@ -60,7 +60,7 @@ export default function AdminPayoutsPage() {
     if (res.status === 401) { router.replace('/auth/login?next=/admin/payouts'); return; }
     if (!res.ok) { setErr(res.status === 403 ? 'You are not allowed to view this page.' : (j.error ?? 'Could not load.')); setLoading(false); return; }
     setData(j); setLoading(false);
-    // payouts that never got an answer (bad network): ask Paystack and settle them in the background
+    // payouts that never got an answer (bad network): ask Flutterwave and settle them in the background
     if ((j.stuckPayments ?? 0) > 0 && !autoChecked.current) {
       autoChecked.current = true;
       checkStuck(false);
@@ -127,7 +127,7 @@ export default function AdminPayoutsPage() {
 
   const list = tab === 'vendors' ? data.vendors : tab === 'riders' ? data.riders : data.owingRiders;
   const amt = Math.floor(Number(amount));
-  const lowPaystack = data.paystackBalance !== null && target && amt > data.paystackBalance;
+  const lowBalance = data.payoutBalance !== null && target && amt > data.payoutBalance;
 
   return (
     <div className="text-gray-100">
@@ -157,7 +157,7 @@ export default function AdminPayoutsPage() {
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           {[
-            { label: 'Paystack balance', value: data.paystackBalance === null ? 'Unavailable' : naira(data.paystackBalance), icon: Wallet },
+            { label: 'Flutterwave balance', value: data.payoutBalance === null ? 'Unavailable' : naira(data.payoutBalance), icon: Wallet },
             { label: 'Owed to vendors', value: naira(data.totals.owedToVendors), icon: Store },
             { label: 'Owed to riders', value: naira(data.totals.owedToRiders), icon: Bike },
             { label: 'Riders owe Drovo (cash)', value: naira(data.totals.riderCashOwed), icon: Landmark },
@@ -169,8 +169,8 @@ export default function AdminPayoutsPage() {
             </div>
           ))}
         </div>
-        {data.paystackBalance !== null && data.paystackBalance < data.totals.owedToVendors + data.totals.owedToRiders && (
-          <div className="text-sm text-amber-300 bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3">Your Paystack balance is lower than what you owe. Top it up before paying everyone.</div>
+        {data.payoutBalance !== null && data.payoutBalance < data.totals.owedToVendors + data.totals.owedToRiders && (
+          <div className="text-sm text-amber-300 bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3">Your Flutterwave balance is lower than what you owe. Top it up before paying everyone.</div>
         )}
 
         <div className="flex gap-2 overflow-x-auto">
@@ -252,10 +252,10 @@ export default function AdminPayoutsPage() {
                 className="mt-1 w-full px-4 py-3 rounded-xl border border-gray-700 bg-gray-800 text-white text-lg font-black focus:border-orange-400 outline-none" />
             </div>
             {amt > target.available && <p className="text-sm text-red-400">That is more than they are owed.</p>}
-            {lowPaystack && <p className="text-sm text-red-400">Not enough in Paystack ({naira(data.paystackBalance!)}).</p>}
+            {lowBalance && <p className="text-sm text-red-400">Not enough in Flutterwave ({naira(data.payoutBalance!)}).</p>}
             {dialogMsg && <p className="text-sm text-amber-300 flex gap-2"><AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />{dialogMsg.text}</p>}
-            <p className="text-xs text-gray-400">This sends real money from your Paystack balance and cannot be undone.</p>
-            <button onClick={pay} disabled={paying || !amt || amt > target.available || amt < data.minPayout || !!lowPaystack}
+            <p className="text-xs text-gray-400">This sends real money from your Flutterwave balance and cannot be undone.</p>
+            <button onClick={pay} disabled={paying || !amt || amt > target.available || amt < data.minPayout || !!lowBalance}
               className="w-full py-3.5 rounded-xl bg-gradient-to-r from-orange-500 to-red-600 text-white font-black flex items-center justify-center gap-2 disabled:opacity-40">
               {paying && <Loader2 className="w-4 h-4 animate-spin" />} Send {naira(amt || 0)}
             </button>

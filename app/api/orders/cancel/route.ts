@@ -4,7 +4,7 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { sendPushToUser } from '@/lib/web-push-server';
 import { notifyAdmins } from '@/lib/notify-admins';
 import { getBaseUrl } from '@/lib/getBaseUrl';
-import { createPaystackRefund } from '@/lib/paystackRefund';
+import { createFlutterwaveRefund } from '@/lib/flutterwave';
 import { sendOrderCancelledEmail } from '@/lib/mailer';
 
 // POST /api/orders/cancel   { orderId, reason? }
@@ -82,17 +82,17 @@ export async function POST(req: NextRequest) {
       .maybeSingle();
     if (!claimed) return NextResponse.json({ success: true, alreadyCancelled: true });
 
-    // Refund (card path via Paystack; needs the saved transaction reference).
+    // Refund (card path via Flutterwave; needs the saved transaction reference).
     let refundStatus: string | null = null;
     if (paidOnline) {
       if (!order.payment_reference) {
         refundStatus = 'needs_attention';
         await supabaseAdmin.from('orders').update({
           refund_status: refundStatus,
-          refund_error: 'No Paystack reference saved on this order. Refund manually.',
+          refund_error: 'No Flutterwave reference saved on this order. Refund manually.',
         }).eq('id', orderId);
       } else {
-        const r = await createPaystackRefund({
+        const r = await createFlutterwaveRefund({
           transaction: order.payment_reference,
           reason: cleanReason ?? `Order ${order.order_number} cancelled by ${cancelledBy}`,
         });

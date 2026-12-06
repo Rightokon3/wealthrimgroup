@@ -2,18 +2,18 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { requireAdmin } from '@/lib/requireAdmin';
 import { getWalletRole } from '@/lib/walletRole';
-import { sendTransfer, getPaystackBalance, verifyTransfer } from '@/lib/paystackPayouts';
+import { sendTransfer, getFlutterwaveBalance, verifyTransfer } from '@/lib/flutterwave';
 import { markPaid, markFailed, applyTransferState } from '@/lib/payoutSettle';
 import { rateLimit, clientIp, tooMany } from '@/lib/rateLimit';
 
-// POST { user_id, amount, key }  — the Drovo admin pays a vendor or rider from the Paystack balance.
+// POST { user_id, amount, key }  — the Drovo admin pays a vendor or rider from the Flutterwave balance.
 //
 // Built so a bad network can never lose or double-send money:
 //  - the money is locked in the wallet first (status "processing")
-//  - every Paystack call has a time limit
-//  - if the network fails we do NOT call it failed: we ask Paystack what really happened (verify)
+//  - every Flutterwave call has a time limit
+//  - if the network fails we do NOT call it failed: we ask Flutterwave what really happened (verify)
 //  - the same key can be sent again safely: it resumes the same payment, it never starts a second one
-//  - anything still unclear is settled later by the reconcile job; Paystack's webhook helps too
+//  - anything still unclear is settled later by the reconcile job; Flutterwave's webhook helps too
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function POST(req: NextRequest) {
@@ -68,10 +68,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'A payment to this person is still being processed. Wait for it to finish, then check Recent activity.' }, { status: 409 });
     }
 
-    // Is there enough money in Paystack?
-    const ps = await getPaystackBalance();
-    if (ps === null) return NextResponse.json({ error: 'Could not reach Paystack (network). Nothing was sent. Try again.' }, { status: 502 });
-    if (ps < amt) return NextResponse.json({ error: `Paystack balance is only ₦${ps.toLocaleString()}. Top it up first.`, startNew: false }, { status: 400 });
+    // Is there enough money in Flutterwave?
+    const ps = await getFlutterwaveBalance();
+    if (ps === null) return NextResponse.json({ error: 'Could not reach Flutterwave (network). Nothing was sent. Try again.' }, { status: 502 });
+    if (ps < amt) return NextResponse.json({ error: `Flutterwave balance is only ₦${ps.toLocaleString()}. Top it up first.`, startNew: false }, { status: 400 });
 
     // Lock the money in the wallet (checks minimum, bank account, balance)
     const { data: result, error } = await supabaseAdmin.rpc('request_withdrawal', {
@@ -91,7 +91,7 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // ── From here the money is locked. Find out what Paystack knows. ──
+  // ── From here the money is locked. Find out what Flutterwave knows. ──
   const pending = (note: string) => NextResponse.json({ success: true, status: 'pending', note }, { status: 202 });
   const unsure = () => NextResponse.json({
     success: false, unsure: true,
@@ -100,20 +100,30 @@ export async function POST(req: NextRequest) {
 
   const settle = async (): Promise<NextResponse | null> => {
     const state = await verifyTransfer(reference);
-    if (state === 'not_found') return null;                       // Paystack never received it: we may send now
+    if (state === 'not_found') return null;                       // Flutterwave never received it: we may send now
     if (state === 'unknown') return unsure();                     // cannot tell: do nothing risky
     const out = await applyTransferState(reference, state, 0);
     if (out === 'paid') { await log('paid'); return NextResponse.json({ success: true, status: 'success' }); }
-    if (out === 'failed') { await log('failed', 'Paystack reported failure'); return NextResponse.json({ error: 'The bank rejected this transfer. The money is back in their wallet.', startNew: true }, { status: 502 }); }
+    if (out === 'failed') { await log('failed', 'Flutterwave reported failure'); return NextResponse.json({ error: 'The bank rejected this transfer. The money is back in their wallet.', startNew: true }, { status: 502 }); }
     return pending('The bank is processing it.');
   };
 
   const early = await settle();
   if (early) return early;
 
-  // Paystack has not seen this reference yet: send it now.
-  const { data: acct } = await supabaseAdmin.from('payout_accounts').select('recipient_code').eq('user_id', userId).single();
-  const t = await sendTransfer({ amountNaira: amt, recipient: acct!.recipient_code, reference, reason: 'Drovo payout' });
+  // Flutterwave has not seen this reference yet: send it now.
+  const failNow = async (text: string, status = 502) => {
+    await markFailed(reference, text);
+    await log('failed', text);
+    return NextResponse.json({ error: text, startNew: true }, { status });
+  };
+
+  const { data: acct } = await supabaseAdmin.from('payout_accounts').select('bank_code, account_number, provider').eq('user_id', userId).single();
+  if (!acct || acct.provider !== 'flutterwave') {
+    // Saved before the switch to Flutterwave: bank codes differ, so they must re-save their account once.
+    return failNow('This account was saved before the switch to Flutterwave. Ask them to re-save their bank account in their wallet.', 409);
+  }
+  const t = await sendTransfer({ amountNaira: amt, bankCode: acct.bank_code, accountNumber: acct.account_number, reference, reason: 'Drovo payout' });
 
   if (t.unknown) {
     await log('unconfirmed', t.message ?? 'network');
@@ -121,26 +131,15 @@ export async function POST(req: NextRequest) {
     return after ?? unsure();
   }
 
-  const failNow = async (text: string, status = 502) => {
-    await markFailed(reference, text);
-    await log('failed', text);
-    return NextResponse.json({ error: text, startNew: true }, { status });
-  };
-
-  if (!t.ok || t.status === 'failed') {
-    // "already exists" means an earlier try did reach Paystack: ask it what happened rather than failing
+  if (!t.ok || t.status === 'FAILED') {
+    // "already exists" means an earlier try did reach Flutterwave: ask it what happened rather than failing
     if (/reference/i.test(t.message ?? '') && /exist|used|duplicate/i.test(t.message ?? '')) {
       const again = await settle();
       if (again) return again;
     }
-    return failNow(t.message ?? 'Paystack rejected the transfer.');
+    return failNow(t.message ?? 'Flutterwave rejected the transfer.');
   }
-  if (t.status === 'otp') {
-    console.error('[admin pay] Paystack asked for an OTP. Turn off "Confirm transfers before sending" in Paystack Settings > Preferences.');
-    return failNow('Paystack wants a confirmation code. Turn off "Confirm transfers before sending" in Paystack settings.', 503);
-  }
-
-  if (t.status === 'success') {
+  if (t.status === 'SUCCESSFUL') {
     await markPaid(reference);
     await log('paid');
     return NextResponse.json({ success: true, status: 'success' });

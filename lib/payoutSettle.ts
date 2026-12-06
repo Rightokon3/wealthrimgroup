@@ -1,8 +1,8 @@
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
-import { verifyTransfer, TransferState } from '@/lib/paystackPayouts';
+import { verifyTransfer, TransferState } from '@/lib/flutterwave';
 
 // Shared by the admin pay route, the reconcile route and the cron job.
-// Rule: a payout is only called FAILED when Paystack says it failed (or never heard of it for 10+ minutes).
+// Rule: a payout is only called FAILED when Flutterwave says it failed (or never heard of it for 10+ minutes).
 // A network problem is never treated as a failure, because the money may really have left.
 
 const naira = (n: number) => `₦${Math.abs(Math.round(n)).toLocaleString('en-NG')}`;
@@ -33,7 +33,7 @@ export async function markFailed(reference: string, reason: string) {
   }
 }
 
-/** Applies Paystack's answer to our record. Returns what happened. */
+/** Applies Flutterwave's answer to our record. Returns what happened. */
 export async function applyTransferState(reference: string, state: TransferState, ageMinutes: number): Promise<'paid' | 'failed' | 'waiting'> {
   if (state === 'success') { await markPaid(reference); return 'paid'; }
   if (state === 'failed' || state === 'reversed') { await markFailed(reference, state === 'reversed' ? 'transfer reversed' : 'bank rejected it'); return 'failed'; }
@@ -41,7 +41,7 @@ export async function applyTransferState(reference: string, state: TransferState
   return 'waiting';
 }
 
-/** Checks every payout that has been "processing" for a while and settles the ones Paystack has an answer for. */
+/** Checks every payout that has been "processing" for a while and settles the ones Flutterwave has an answer for. */
 export async function reconcilePayouts(opts: { olderThanMinutes?: number; limit?: number } = {}) {
   const older = opts.olderThanMinutes ?? 2;
   const cutoff = new Date(Date.now() - older * 60_000).toISOString();

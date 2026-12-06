@@ -15,7 +15,7 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCart } from '@/contexts/CartContext';
 import { calculateDeliveryFee } from '@/lib/deliveryFee';
-import { loadPaystackScript } from '@/lib/paystack';
+import { loadFlutterwaveScript } from '@/lib/flutterwaveClient';
 import { PaymentMethod, CATEGORY_META } from '@/types';
 import type { PickedLocation } from '@/components/vendor/LocationPicker';
 
@@ -40,12 +40,6 @@ interface Rider {
   full_name: string;
   vehicle_type: string;
   total_deliveries: number;
-}
-
-interface TransferAccount {
-  accountNumber: string;
-  accountName: string;
-  bankName: string;
 }
 
 const RIDER_ETA_MIN = 20; // fixed — no live GPS to compute a real ETA yet
@@ -104,14 +98,9 @@ function CheckoutInner() {
   const [draftReady, setDraftReady] = useState(false);
 
   // Payment gateway state
-  const [showBankModal,   setShowBankModal]   = useState(false);
-  const [copiedField,     setCopiedField]     = useState<string | null>(null);
-  const [transferAccount, setTransferAccount] = useState<TransferAccount | null>(null);
-  const [accountLoading,  setAccountLoading]  = useState(false);
-  const [accountError,    setAccountError]    = useState('');
 
   // Live payment status for transfer orders — flips 'pending' -> 'paid'
-  // automatically the moment the Paystack webhook confirms the transfer.
+  // automatically the moment the Flutterwave webhook confirms the payment.
   const [orderPaymentStatus, setOrderPaymentStatus] = useState<'pending' | 'paid'>('pending');
   const [payRef, setPayRef] = useState('');          // card reference, shown if confirmation is slow
   const recoveryTried = useRef(false);
@@ -274,51 +263,9 @@ function CheckoutInner() {
   const platformFee  = Math.round(subtotal * 0.12);
   const total        = subtotal + deliveryFee;
 
-  // ── Fetch (or create) this customer's dedicated Paystack account ──
-  async function fetchTransferAccount() {
-    setAccountLoading(true);
-    setAccountError('');
-    try {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session?.access_token) throw new Error('Please log in again to continue.');
-
-      const res = await fetch('/api/paystack/dedicated-account', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${session.access_token}`,
-        },
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? 'Failed to load transfer account');
-
-      setTransferAccount({
-        accountNumber: data.accountNumber,
-        accountName:   data.accountName,
-        bankName:      data.bankName,
-      });
-    } catch (e: any) {
-      setAccountError(e.message ?? 'Failed to load transfer account');
-    } finally {
-      setAccountLoading(false);
-    }
-  }
-
   // ── Payment method change ────────────────────────────────────
   function handlePaymentChange(value: PaymentMethod) {
     setPayment(value);
-    if (value === 'transfer') {
-      setShowBankModal(true);
-      // Only hit the API if we don't already have (or aren't already
-      // fetching) an account for this session.
-      if (!transferAccount && !accountLoading) fetchTransferAccount();
-    }
-  }
-
-  function copyToClipboard(text: string, field: string) {
-    navigator.clipboard.writeText(text);
-    setCopiedField(field);
-    setTimeout(() => setCopiedField(null), 1500);
   }
 
   // ── Shared validation ─────────────────────────────────────────
@@ -392,13 +339,13 @@ function CheckoutInner() {
   // ── Create the order in Supabase, returns the created row ──────
   // With a payment reference this is safe to call again after a bad network:
   // the same reference always gives back the same order (never a duplicate).
-  async function createOrder(paystackRef?: string) {
+  async function createOrder(payRef2?: string) {
     if (!user) throw new Error('Not logged in.');
 
     let existing: any = null;
-    if (paystackRef) {
+    if (payRef2) {
       const { data: ex } = await supabase.from('orders')
-        .select('id, order_number, subtotal, delivery_fee, total, delivery_type, payment_method, stores:store_id(name)').eq('payment_reference', paystackRef).maybeSingle();
+        .select('id, order_number, subtotal, delivery_fee, total, delivery_type, payment_method, stores:store_id(name)').eq('payment_reference', payRef2).maybeSingle();
       existing = ex ?? null;
     }
 
@@ -422,8 +369,8 @@ function CheckoutInner() {
         delivery_fee:     deliveryFee,
         total,
         payment_method:   payment,
-        payment_status:   'pending', // the server marks it paid only after checking Paystack + the amount
-        payment_reference: paystackRef ?? null,
+        payment_status:   'pending', // the server marks it paid only after checking Flutterwave + the amount
+        payment_reference: payRef2 ?? null,
         assigned_rider_id: isRealEstate ? null : (riderRef.current?.id ?? null),
       }])
       .select('id, order_number, subtotal, delivery_fee, total, delivery_type')
@@ -522,43 +469,9 @@ function CheckoutInner() {
     }
   }
 
-  // ── Bank transfer — order goes in as pending against the customer's
-  //    dedicated Paystack account. The webhook (charge.success) flips
-  //    payment_status to 'paid' automatically once the transfer lands;
-  //    the success screen below picks that up via realtime.
-  async function payWithTransfer() {
-    if (!validateForm()) return;
-    if (!transferAccount) { setError('Still loading your transfer account — try again in a moment.'); return; }
-    setPlacing(true); setError('');
-    try {
-      const order = await createOrder();
-      setPlacedOrder({
-        id: order.id,
-        orderNum: order.order_number,
-        subtotal: order.subtotal,
-        platformFee: order.platform_fee,
-        deliveryFee: order.delivery_fee,
-        total: order.total,
-        storeName: order.store_name,
-        isRealEstate: order.is_real_estate,
-        tier: order.tier,
-        paymentMethod: order.payment_method,
-      });
-      clearCart();
-      setStoreName(order.store_name);
-      setOrderPaymentStatus('pending');
-      setOrderId(order.id);
-      setOrderNum(order.order_number);
-    } catch (e: any) {
-      setError(e.message ?? 'Failed to place order.');
-    } finally {
-      setPlacing(false);
-    }
-  }
-
-  // ── Card payment via Paystack ──────────────────────────────────
+  // ── Card or bank transfer via Flutterwave (one payment window for both) ──────────────────────────────────
   // Money-safety rules:
-  //  1. The reference is written down on the phone the moment Paystack says "paid".
+  //  1. The reference is written down on the phone the moment Flutterwave says "paid".
   //  2. The order is created from that reference and can be retried safely.
   //  3. Confirmation retries on a bad network. A timeout is NEVER shown as "failed".
   //  4. If the page is closed/refreshed, the recovery effect below finishes the job.
@@ -629,38 +542,49 @@ function CheckoutInner() {
     // ok === null: keep the reference; the live watcher below flips the screen when the server confirms.
   }
 
-  async function payWithCard() {
+  async function payWithFlutterwave() {
     if (!validateForm()) return;
     const email = user?.email ?? profile?.email;
-    if (!email) { setError('Your account needs an email on file to pay by card.'); return; }
+    if (!email) { setError('Your account needs an email on file to pay online.'); return; }
 
     setPlacing(true); setError('');
     try {
-      await loadPaystackScript();
-      const PaystackPop = (window as any).PaystackPop;
+      await loadFlutterwaveScript();
+      const FlutterwaveCheckout = (window as any).FlutterwaveCheckout;
+      const txRef = `drovo_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
+      let finished = false;
 
-      const handler = PaystackPop.setup({
-        key:    process.env.NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY,
-        email,
-        amount: Math.round(total * 100),
+      FlutterwaveCheckout({
+        public_key: process.env.NEXT_PUBLIC_FLUTTERWAVE_PUBLIC_KEY,
+        tx_ref: txRef,
+        amount: total,
         currency: 'NGN',
-        ref: `drovo_${Date.now()}_${Math.floor(Math.random() * 1e6)}`,
+        // card = card only, transfer = a one-time bank account for this order
+        payment_options: payment === 'transfer' ? 'banktransfer' : 'card',
+        customer: { email, phone_number: phone, name: profile?.full_name ?? undefined },
+        customizations: { title: 'Drovo', description: `Order from ${store?.name ?? 'Drovo'}` },
         callback: (response: any) => {
-          (async () => {
-            try {
-              await finishCardPayment(response.reference);
-            } catch (e: any) {
-              setError('Your payment went through but we could not finish your order yet. Do NOT pay again. Reference: '
-                + response.reference + '. Refresh this page and we will complete it automatically.');
-            } finally {
-              setPlacing(false);
-            }
-          })();
+          if (finished) return;
+          finished = true;
+          // The page only ever TRUSTS the server (verify-payment); this callback just starts that check.
+          if (response?.status === 'successful' || response?.status === 'completed') {
+            (async () => {
+              try {
+                await finishCardPayment(txRef);
+              } catch (e: any) {
+                setError('Your payment went through but we could not finish your order yet. Do NOT pay again. Reference: '
+                  + txRef + '. Refresh this page and we will complete it automatically.');
+              } finally {
+                setPlacing(false);
+              }
+            })();
+          } else {
+            setPlacing(false);
+            setError('The payment was not completed. You have not been charged.');
+          }
         },
-        onClose: () => setPlacing(false),
+        onclose: () => { if (!finished) setPlacing(false); },
       });
-
-      handler.openIframe();
     } catch (e: any) {
       setError(e.message ?? 'Failed to open payment window.');
       setPlacing(false);
@@ -700,21 +624,8 @@ function CheckoutInner() {
   }
 
   function runPaymentFlow() {
-    if (payment === 'card') payWithCard();
-    else if (payment === 'transfer') payWithTransfer();
+    if (payment === 'card' || payment === 'transfer') payWithFlutterwave();
     else placeOrder();
-  }
-
-  // Bank modal's "I've Sent the Transfer" button also needs to go
-  // through the same validation + rider-search gate as the main button.
-  function confirmTransferSent() {
-    setShowBankModal(false);
-    if (!validateForm()) return;
-    if (!isRealEstate && !assignedRider) {
-      searchForRiders();
-      return;
-    }
-    payWithTransfer();
   }
 
   // ── Watch this order's payment_status once placed (card + transfer) ─
@@ -794,7 +705,7 @@ function CheckoutInner() {
               }
             </div>
           )}
-          {summaryPayment === 'card' && orderPaymentStatus === 'pending' && payRef && (
+          {(summaryPayment === 'card' || summaryPayment === 'transfer') && orderPaymentStatus === 'pending' && payRef && (
             <p className="text-xs text-gray-400 mb-4 -mt-2">
               Payment reference: <span className="font-mono font-bold text-gray-600">{payRef}</span>. This page updates by itself. If you were charged, your order is safe.
             </p>
@@ -949,81 +860,6 @@ function CheckoutInner() {
                   </div>
                 </div>
               )}
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* Bank transfer details modal — pulls a real, verifiable dedicated
-          account for this customer from Paystack instead of a shared account. */}
-      <AnimatePresence>
-        {showBankModal && (
-          <div className="fixed inset-0 flex items-center justify-center p-4" style={{ zIndex: 9999 }}>
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-              onClick={() => setShowBankModal(false)} className="absolute inset-0 bg-black/50 backdrop-blur-sm" />
-            <motion.div initial={{ scale: .9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: .9, opacity: 0 }}
-              className="relative bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl">
-              <button onClick={() => setShowBankModal(false)} className="absolute top-4 right-4 w-7 h-7 bg-gray-100 rounded-full flex items-center justify-center">
-                <X className="w-4 h-4" />
-              </button>
-              <div className="w-12 h-12 rounded-full bg-blue-50 flex items-center justify-center mb-4">
-                <Smartphone className="w-6 h-6 text-blue-600" />
-              </div>
-              <h3 className="font-black text-gray-900 text-lg mb-1">Bank Transfer Details</h3>
-
-              {accountLoading ? (
-                <div className="py-8 text-center">
-                  <div className="w-8 h-8 border-4 border-orange-500 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-                  <p className="text-sm text-gray-400 font-semibold">Setting up your transfer account...</p>
-                </div>
-              ) : accountError ? (
-                <div>
-                  <p className="text-sm text-red-500 font-medium mb-4">{accountError}</p>
-                  <button onClick={fetchTransferAccount}
-                    className="w-full py-3 rounded-xl bg-orange-500 text-white font-bold text-sm hover:bg-orange-600">
-                    Try again
-                  </button>
-                </div>
-              ) : transferAccount ? (
-                <>
-                  <p className="text-gray-500 text-sm mb-5">
-                    Transfer exactly <span className="font-bold text-gray-900">₦{total.toLocaleString()}</span> to the account below — this account is unique to you, so we confirm your payment automatically once it lands.
-                  </p>
-
-                  <div className="space-y-3">
-                    {[
-                      { label: 'Account Name',   value: transferAccount.accountName,   key: 'name' },
-                      { label: 'Account Number', value: transferAccount.accountNumber, key: 'number' },
-                      { label: 'Bank',           value: transferAccount.bankName,      key: 'bank' },
-                    ].map(f => (
-                      <div key={f.key} className="flex items-center justify-between p-3 bg-gray-50 rounded-xl border border-gray-100">
-                        <div>
-                          <p className="text-xs text-gray-400 uppercase tracking-wide font-bold">{f.label}</p>
-                          <p className="text-sm font-bold text-gray-900">{f.value}</p>
-                        </div>
-                        <button onClick={() => copyToClipboard(f.value, f.key)}
-                          className="w-8 h-8 rounded-lg bg-white border border-gray-200 flex items-center justify-center hover:bg-gray-100 flex-shrink-0">
-                          {copiedField === f.key ? <CheckCircle className="w-4 h-4 text-green-500" /> : <Copy className="w-3.5 h-3.5 text-gray-400" />}
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-
-                  <button
-                    onClick={confirmTransferSent}
-                    disabled={placing}
-                    className="w-full mt-5 py-3.5 bg-gradient-to-r from-orange-500 to-red-600 text-white rounded-xl font-black hover:from-orange-600 hover:to-red-700 disabled:opacity-60 flex items-center justify-center gap-2">
-                    {placing
-                      ? <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />Placing...</>
-                      : "I've Sent the Transfer — Place Order"
-                    }
-                  </button>
-                  <button onClick={() => setShowBankModal(false)}
-                    className="w-full mt-2 py-2.5 text-gray-400 font-semibold text-sm hover:text-gray-600">
-                    I'll pay later
-                  </button>
-                </>
-              ) : null}
             </motion.div>
           </div>
         )}
@@ -1303,8 +1139,8 @@ function CheckoutInner() {
                 <div className="space-y-3">
                   {[
                     { value: 'cash_on_delivery', label: 'Cash on Delivery',    desc: 'Pay when your order arrives', icon: <Banknote className="w-5 h-5 text-green-600" /> },
-                    { value: 'transfer',         label: 'Bank Transfer',        desc: 'Pay to your unique account — confirmed automatically', icon: <Smartphone className="w-5 h-5 text-blue-600" /> },
-                    { value: 'card',             label: 'Debit / Credit Card',  desc: 'Pay securely via Paystack',  icon: <CreditCard className="w-5 h-5 text-purple-600" /> },
+                    { value: 'transfer',         label: 'Bank Transfer',        desc: 'Get a one-time account number for this order — confirmed automatically', icon: <Smartphone className="w-5 h-5 text-blue-600" /> },
+                    { value: 'card',             label: 'Debit / Credit Card',  desc: 'Pay securely via Flutterwave',  icon: <CreditCard className="w-5 h-5 text-purple-600" /> },
                   ].map(opt => (
                     <label key={opt.value}
                       className={`flex items-center gap-4 p-4 rounded-xl border-2 cursor-pointer transition-all ${payment === opt.value ? 'border-orange-400 bg-orange-50' : 'border-gray-200 hover:border-orange-200'}`}>
@@ -1320,12 +1156,6 @@ function CheckoutInner() {
                     </label>
                   ))}
                 </div>
-                {payment === 'transfer' && (
-                  <button type="button" onClick={() => setShowBankModal(true)}
-                    className="w-full mt-3 py-2.5 text-xs font-bold text-blue-600 bg-blue-50 border border-blue-100 rounded-xl hover:bg-blue-100">
-                    View bank account details again
-                  </button>
-                )}
               </div>
             )}
           </div>
@@ -1412,7 +1242,7 @@ function CheckoutInner() {
                   }
                 </button>
                 <div className="flex items-center justify-center gap-1 mt-3 text-xs text-gray-400">
-                  <Shield className="w-3 h-3" /> Secured by Drovo{payment === 'card' && ' & Paystack'}{payment === 'transfer' && ' & Paystack'}
+                  <Shield className="w-3 h-3" /> Secured by Drovo{(payment === 'card' || payment === 'transfer') && ' & Flutterwave'}
                 </div>
               </div>
             </div>

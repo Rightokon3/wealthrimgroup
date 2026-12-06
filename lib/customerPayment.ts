@@ -1,7 +1,7 @@
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 
 /**
- * Called by BOTH /api/verify-payment and the Paystack webhook (charge.success).
+ * Called by BOTH /api/verify-payment and the Flutterwave webhook (charge.completed).
  * Safe to call many times for the same reference.
  *  - no order yet           -> 'no_order' (the checkout page will create it; webhook retries later)
  *  - paid >= order total    -> marks the order paid

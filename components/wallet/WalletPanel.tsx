@@ -117,7 +117,7 @@ export default function WalletPanel({ role, userId }: { role: Role; userId: stri
     await load();
   }
 
-  // Back from the Paystack page: confirm the payment ourselves, so a late or lost webhook never leaves the money uncredited.
+  // Back from the Flutterwave page: confirm the payment ourselves, so a late or lost webhook never leaves the money uncredited.
   useEffect(() => {
     if (role !== 'rider' || typeof window === 'undefined') return;
     const q = new URLSearchParams(window.location.search);

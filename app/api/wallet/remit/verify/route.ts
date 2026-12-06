@@ -2,10 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { rateLimit, clientIp, tooMany } from '@/lib/rateLimit';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { requireVerifiedUser } from '@/lib/requireVerifiedUser';
-import { verifyTransaction } from '@/lib/paystackPayouts';
+import { verifyTransaction } from '@/lib/flutterwave';
 
-// POST { reference } — called when a rider comes back from the Paystack page.
-// If Paystack's webhook was late or lost (bad network), this still credits the payment, exactly once.
+// POST { reference } — called when a rider comes back from the Flutterwave page.
+// If Flutterwave's webhook was late or lost (bad network), this still credits the payment, exactly once.
 export async function POST(req: NextRequest) {
   const auth = await requireVerifiedUser(req);
   if ('error' in auth) return auth.error;

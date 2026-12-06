@@ -3,7 +3,7 @@ import { rateLimit, clientIp, tooMany } from '@/lib/rateLimit';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { requireVerifiedUser } from '@/lib/requireVerifiedUser';
 import { getWalletRole } from '@/lib/walletRole';
-import { resolveAccount, createRecipient, listBanks } from '@/lib/paystackPayouts';
+import { resolveAccount, listBanks } from '@/lib/flutterwave';
 
 const recent = new Map<string, { name: string; at: number }>();
 
@@ -27,7 +27,7 @@ export async function POST(req: NextRequest) {
   }
   if (!bank_code) return NextResponse.json({ error: 'Choose a bank.' }, { status: 400 });
 
-  // Reuse a recent lookup so "check" and "save" cost ONE Paystack call (Paystack rate-limits this endpoint).
+  // Reuse a recent lookup so "check" and "save" cost ONE Flutterwave call (Flutterwave rate-limits this endpoint).
   const key = `${user.id}:${bank_code}:${account_number}`;
   const hit = recent.get(key);
   let name = hit && Date.now() - hit.at < 10 * 60_000 ? hit.name : undefined;
@@ -51,11 +51,10 @@ export async function POST(req: NextRequest) {
   try {
     const banks = await listBanks();
     const bankName = banks.find(b => b.code === bank_code)?.name ?? 'Bank';
-    const recipient = await createRecipient(name, account_number, bank_code);
 
     const { error } = await supabaseAdmin.from('payout_accounts').upsert({
       user_id: user.id, role, bank_code, bank_name: bankName,
-      account_number, account_name: name, recipient_code: recipient,
+      account_number, account_name: name, recipient_code: null, provider: 'flutterwave',
       updated_at: new Date().toISOString(),
     });
     if (error) throw new Error(error.message);

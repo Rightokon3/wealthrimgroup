@@ -3,10 +3,10 @@ import crypto from 'crypto';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { requireVerifiedUser } from '@/lib/requireVerifiedUser';
 import { getBaseUrl } from '@/lib/getBaseUrl';
-import { initializePayment } from '@/lib/paystackPayouts';
+import { initializePayment } from '@/lib/flutterwave';
 import { rateLimit, clientIp, tooMany } from '@/lib/rateLimit';
 
-// Rider pays back the cash they collected (cash-on-delivery) through Paystack (bank transfer or card).
+// Rider pays back the cash they collected (cash-on-delivery) through Flutterwave (bank transfer or card).
 // POST { amount? }  — defaults to everything owed. The webhook credits the wallet when the money arrives.
 export async function POST(req: NextRequest) {
   const auth = await requireVerifiedUser(req);
@@ -33,6 +33,7 @@ export async function POST(req: NextRequest) {
   try {
     const url = await initializePayment({
       email: user.email!,
+      name: (user.user_metadata as any)?.full_name,
       amountNaira: amount,
       reference: `REMIT-${crypto.randomUUID()}`,
       callbackUrl: `${getBaseUrl(req)}/rider/earnings?paid=1`,

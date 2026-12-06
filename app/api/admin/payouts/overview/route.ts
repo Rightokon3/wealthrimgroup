@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { requireAdmin } from '@/lib/requireAdmin';
-import { getPaystackBalance } from '@/lib/paystackPayouts';
+import { getFlutterwaveBalance } from '@/lib/flutterwave';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,9 +13,9 @@ export async function GET(req: NextRequest) {
   if ('error' in auth) return auth.error;
 
   const stuckCutoff = new Date(Date.now() - 2 * 60_000).toISOString();
-  const [bal, paystack, txs, log, settings, stuck] = await Promise.all([
+  const [bal, flwBalance, txs, log, settings, stuck] = await Promise.all([
     supabaseAdmin.rpc('admin_wallet_balances'),
-    getPaystackBalance(),
+    getFlutterwaveBalance(),
     supabaseAdmin.from('wallet_transactions')
       .select('id,user_id,role,type,amount,status,description,created_at')
       .order('created_at', { ascending: false }).limit(60),
@@ -44,7 +44,7 @@ export async function GET(req: NextRequest) {
   const minWithdrawal = Number((settings.data ?? []).find((s: any) => s.key === 'min_withdrawal')?.value ?? 1000);
 
   return NextResponse.json({
-    paystackBalance: paystack,                                   // null = could not reach Paystack
+    payoutBalance: flwBalance,                                   // null = could not reach Flutterwave
     minPayout: minWithdrawal,
     stuckPayments: stuck.count ?? 0,                             // payouts still waiting for the bank's answer
     vendors: rows.filter(r => r.role === 'vendor').sort((a, b) => b.available - a.available),

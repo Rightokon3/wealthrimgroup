@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { rateLimit, clientIp, tooMany } from '@/lib/rateLimit';
 import { requireVerifiedUser } from '@/lib/requireVerifiedUser';
-import { listBanks } from '@/lib/paystackPayouts';
+import { listBanks } from '@/lib/flutterwave';
 
 let cache: { at: number; banks: { name: string; code: string }[] } | null = null;
 

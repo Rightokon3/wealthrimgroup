@@ -7,7 +7,7 @@ export const metadata: Metadata = {
 };
 
 // ── Change these if anything below is not right for your business ──────────
-const EMAIL = 'drovoapp@gmail.com';
+const EMAIL = 'drovo@wealthyrealmint.com';
 const COMPANY = 'Drovo, operated by WealthyRealmint';   // use your registered company name
 const LOCATION = 'Lagos, Nigeria';
 const UPDATED = '25 October 2026';
@@ -72,7 +72,7 @@ const sections: LegalSection[] = [
         <UL items={[
           'Delivery addresses you save, including the map pin you drop so a rider can find you.',
           'Your orders: what you ordered, from which vendor, when, the amounts, and whether it was delivered, cancelled or refunded.',
-          'Payment details we receive back from Paystack: the payment reference, amount, status and channel (card or bank transfer). We never see or store your full card number.',
+          'Payment details we receive back from Flutterwave: the payment reference, amount, status and channel (card or bank transfer). We never see or store your full card number.',
           'Your reviews and ratings.',
         ]} />
 
@@ -80,7 +80,7 @@ const sections: LegalSection[] = [
         <UL items={[
           'Your store details: store name, category, logo and cover images, phone number, address and map location.',
           'The products, prices and listings you add, and the orders you receive.',
-          'Your bank details (bank, account number and account name) so we can pay you. We check the account with Paystack when you add it.',
+          'Your bank details (bank, account number and account name) so we can pay you. We check the account with Flutterwave when you add it.',
           'Your earnings, commission and payout history.',
         ]} />
 
@@ -89,7 +89,7 @@ const sections: LegalSection[] = [
           'Your vehicle type and plate number, the city you work in, and an emergency contact if you choose to add one.',
           'Your live location while you are online or on a delivery, so customers can follow their order and so we can match you with nearby jobs.',
           'Your deliveries, cash collected on delivery, earnings and payout history.',
-          'Your bank details so we can pay you, checked with Paystack.',
+          'Your bank details so we can pay you, checked with Flutterwave.',
         ]} />
 
         <P>
@@ -108,7 +108,7 @@ const sections: LegalSection[] = [
         <UL items={[
           <><strong className="text-gray-800">From you</strong>, when you sign up, fill in a form, save an address, place an order, add a bank account, or message us.</>,
           <><strong className="text-gray-800">Automatically</strong>, as you use Drovo: your device, IP address, location (with your permission) and how you move around the platform.</>,
-          <><strong className="text-gray-800">From others</strong>, such as Paystack (confirming a payment or checking a bank account) and your browser (if you allow notifications).</>,
+          <><strong className="text-gray-800">From others</strong>, such as Flutterwave (confirming a payment or checking a bank account) and your browser (if you allow notifications).</>,
         ]} />
       </>
     ),
@@ -203,9 +203,9 @@ const sections: LegalSection[] = [
     body: (
       <>
         <P>
-          Payments on Drovo are handled by <strong className="text-gray-800">Paystack</strong>. When you pay by card, you type
-          your card details into Paystack’s secure window, not ours, so your full card number never reaches Drovo’s servers.
-          For bank transfers, Paystack gives you a transfer account number that belongs to you and tells us when your money
+          Payments on Drovo are handled by <strong className="text-gray-800">Flutterwave</strong>. When you pay by card, you type
+          your card details into Flutterwave’s secure window, not ours, so your full card number never reaches Drovo’s servers.
+          For bank transfers, Flutterwave gives you a one-time transfer account number for that order and tells us when your money
           arrives.
         </P>
         <P>
@@ -213,8 +213,8 @@ const sections: LegalSection[] = [
           your order, handle refunds and answer questions.
         </P>
         <P>
-          Vendors and riders add a bank account so Drovo can pay them. We use Paystack to confirm the account name, and we
-          store the bank, account number and account name for payouts. Paystack has its own privacy policy, which applies to
+          Vendors and riders add a bank account so Drovo can pay them. We use Flutterwave to confirm the account name, and we
+          store the bank, account number and account name for payouts. Flutterwave has its own privacy policy, which applies to
           the information you give it.
         </P>
       </>
@@ -232,7 +232,7 @@ const sections: LegalSection[] = [
         <UL items={[
           <><strong className="text-gray-800">Vendors</strong> see your name, phone number, delivery address and what you ordered, so they can prepare your order.</>,
           <><strong className="text-gray-800">Riders</strong> see the pickup and delivery address, your phone number and your name so they can complete your delivery. You can see your rider’s name, vehicle and live location during delivery.</>,
-          <><strong className="text-gray-800">Service providers</strong> that help us run the platform: Paystack (payments), Supabase (our database and sign-in), our hosting provider, our email provider, and map services. They may only use your information to do their job for us.</>,
+          <><strong className="text-gray-800">Service providers</strong> that help us run the platform: Flutterwave (payments), Supabase (our database and sign-in), our hosting provider, our email provider, and map services. They may only use your information to do their job for us.</>,
           <><strong className="text-gray-800">Authorities and courts</strong>, when the law requires it or when we need to protect people, prevent fraud, or defend our legal rights.</>,
           <><strong className="text-gray-800">Another company</strong>, if Drovo is ever merged with or taken over by one. We would tell you and make sure your information stays protected.</>,
         ]} />
@@ -409,7 +409,7 @@ export default function PrivacyPage() {
       summary={[
         'We collect only what we need to run orders, deliveries and payments.',
         'We never sell your personal information.',
-        'Your card details go straight to Paystack. They never touch our servers.',
+        'Your card details go straight to Flutterwave. They never touch our servers.',
         'Your location is used to find nearby vendors and to deliver to the right door.',
         'You can ask to see, fix or delete your information at any time.',
       ]}

@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server';
 import { settleCustomerPayment } from '@/lib/customerPayment';
+import { verifyTransaction } from '@/lib/flutterwave';
 import { rateLimit, clientIp, tooMany } from '@/lib/rateLimit';
 
 /**
  * Responses:
  *  { verified: true,  ... }                    money received
- *  { verified: false, retry: true }            bad network / Paystack slow -> client should ask again
+ *  { verified: false, retry: true }            bad network / Flutterwave slow -> client should ask again
  *  { verified: false, retry: false, ... }      payment really failed / abandoned
  * Only a REAL failure is ever reported as failed. A timeout is never a failure.
  */
@@ -23,28 +24,13 @@ export async function POST(req: Request) {
     return NextResponse.json({ verified: false, retry: true, error: 'Please wait a moment. Checking again…' }, { status: 429 });
   }
 
-  let res: Response;
-  try {
-    res = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
-      headers: { Authorization: `Bearer ${process.env.PAYSTACK_SECRET_KEY}` },
-      cache: 'no-store',
-      signal: AbortSignal.timeout(15000),
-    });
-  } catch {
+  const tx = await verifyTransaction(reference);
+  if (tx.state === 'unknown') {
     return NextResponse.json({ verified: false, retry: true, error: 'Network is slow. Checking again…' });
   }
 
-  let json: any = null;
-  try { json = await res.json(); } catch {}
-  if (!res.ok || !json) {
-    // 404 = Paystack has no such transaction (yet). 5xx/other = try again.
-    const notFound = res.status === 404;
-    return NextResponse.json({ verified: false, retry: !notFound, error: json?.message || 'Could not confirm yet' });
-  }
-
-  const d = json.data;
-  if (d?.status === 'success') {
-    const amountNaira = Number(d.amount) / 100;
+  if (tx.state === 'success') {
+    const amountNaira = tx.amountNaira ?? 0;
     const settle = await settleCustomerPayment(reference, amountNaira);
     if (settle.result === 'underpaid') {
       return NextResponse.json({
@@ -54,11 +40,13 @@ export async function POST(req: Request) {
       });
     }
     return NextResponse.json({
-      verified: true, amountKobo: d.amount, amountNaira, reference,
-      channel: d.channel, paidAt: d.paid_at, order: settle.result,
+      verified: true, amountNaira, reference,
+      channel: tx.channel, paidAt: tx.paidAt, order: settle.result,
     });
   }
-  // ongoing / pending / processing -> keep waiting; abandoned/failed -> stop
-  const waiting = ['ongoing', 'pending', 'processing', 'queued'].includes(d?.status);
-  return NextResponse.json({ verified: false, retry: waiting, status: d?.status, error: d?.gateway_response || 'Payment not completed' });
+  // pending = customer may still be paying (or transfer not arrived yet) -> keep waiting; failed -> stop
+  if (tx.state === 'pending') {
+    return NextResponse.json({ verified: false, retry: true, status: 'pending', error: tx.reason || 'Waiting for payment…' });
+  }
+  return NextResponse.json({ verified: false, retry: false, status: 'failed', error: tx.reason || 'Payment not completed' });
 }
