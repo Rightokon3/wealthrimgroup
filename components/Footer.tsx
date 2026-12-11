@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { Mail, Phone, MapPin, Bike, Utensils, Home, Shirt } from 'lucide-react';
+import { Mail, Phone, MapPin, Bike, Utensils, Home, Shirt, Building2 } from 'lucide-react';
 import Logo from '@/public/image/Drovo-logo-white.png';
 import Image from 'next/image';
 import { AppleIcon, GooglePlayIcon } from '@/components/icons/BrandIcons';
@@ -12,6 +12,11 @@ const APP_LINKS = {
   ios: '',      // e.g. 'https://apps.apple.com/app/...'
   android: '',  // e.g. 'https://play.google.com/store/apps/details?id=...'
 };
+
+// Parent company (CAC-registered)
+const PARENT_COMPANY = 'Wealthy Realm International Limited';
+const PARENT_RC      = '8757404';
+const PARENT_URL     = 'https://wealthyrealmint.com/';
 
 const FOOTER_LINKS = {
   explore: [
@@ -33,6 +38,7 @@ const FOOTER_LINKS = {
   company: [
     { label: 'Privacy Policy',        href: '/privacy' },
     { label: 'Terms of Service',      href: '/terms' },
+    { label: 'Shipping Policy',       href: '/terms#shipping' },
   ],
 };
 
@@ -86,6 +92,18 @@ export default function Footer() {
               <li className="flex items-center gap-2.5">
                 <Mail className="w-4 h-4 text-orange-500 flex-shrink-0" />
                 <span>drovoapp@gmail.com</span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <Building2 className="w-4 h-4 text-orange-500 flex-shrink-0 mt-0.5" />
+                <span>
+                  A property of{' '}
+                  <a href={PARENT_URL} target="_blank" rel="noopener noreferrer"
+                    className="font-semibold text-gray-200 hover:text-orange-400 transition-colors">
+                    {PARENT_COMPANY}
+                  </a>
+                  <br />
+                  <span className="text-xs text-gray-500">RC Number: {PARENT_RC}</span>
+                </span>
               </li>
             </ul>
           </div>
@@ -150,12 +168,24 @@ export default function Footer() {
         </div>
 
         {/* Bottom bar */}
-        <div className="pt-8 border-t border-gray-800 flex flex-col sm:flex-row items-center justify-between gap-4 text-sm text-gray-500">
-          <p>© {new Date().getFullYear()} Drovo. All rights reserved.</p>
-          <div className="flex gap-6">
-            {FOOTER_LINKS.company.map(({ label, href }) => (
-              <Link key={href} href={href} className="hover:text-orange-400 transition-colors">{label}</Link>
-            ))}
+        <div className="pt-8 border-t border-gray-800 space-y-4 text-sm text-gray-500">
+          {/* Parent company notice */}
+          <p className="text-xs leading-relaxed text-center sm:text-left">
+            Drovo is a property of{' '}
+            <a href={PARENT_URL} target="_blank" rel="noopener noreferrer"
+              className="font-semibold text-gray-300 hover:text-orange-400 transition-colors">
+              {PARENT_COMPANY}
+            </a>
+            , a company registered with the Corporate Affairs Commission (CAC) of Nigeria. RC Number: {PARENT_RC}.
+          </p>
+
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+            <p>© {new Date().getFullYear()} Drovo. All rights reserved.</p>
+            <div className="flex flex-wrap justify-center gap-x-6 gap-y-2">
+              {FOOTER_LINKS.company.map(({ label, href }) => (
+                <Link key={href} href={href} className="hover:text-orange-400 transition-colors">{label}</Link>
+              ))}
+            </div>
           </div>
         </div>
       </div>
